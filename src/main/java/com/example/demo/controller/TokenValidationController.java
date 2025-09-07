@@ -1,48 +1,54 @@
 package com.example.demo.controller;
 
-import com.example.demo.exception.ApiException;
-import com.example.demo.exception.GlobalExceptionHandler;
+import com.example.demo.model.User;
 import com.example.demo.service.TokenService;
+import com.example.demo.service.UserService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api")
-@Tag(name = "Authentication – Token Validation")
+@Tag(name = "Authentication – Profile") // Updated Tag for clarity
 public class TokenValidationController {
 
-    private static final Logger logger = LoggerFactory.getLogger(TokenValidationController.class);
-
     private final TokenService tokenService;
+    private final UserService userService; // <-- 1. Inject UserService
 
-    public TokenValidationController(TokenService tokenService) {
+    public TokenValidationController(TokenService tokenService, UserService userService) {
         this.tokenService = tokenService;
+        this.userService = userService;
     }
 
-    @Operation(summary = "Validate JWT token")
+    @Operation(summary = "Get current authenticated user's profile")
     @GetMapping("/auth")
-    public ResponseEntity<String> auth(
-            @RequestHeader(value = "Authorization", required = false) String authHeader) {
+    // 2. Change the return type from String to UserDetails
+    public ResponseEntity<UserDetails> getAuthenticatedUser(
+            @RequestHeader(value = "Authorization") String authHeader) {
 
-        logger.info("Token validation request received");
         if (authHeader == null || !authHeader.startsWith("Bearer ")) {
-            logger.warn("Validation failed – missing or invalid Authorization header");
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Missing or invalid Authorization header");
+            // It's better to throw an exception that an advice controller can handle
+            throw new RuntimeException("Missing or invalid Authorization header");
         }
 
         String token = authHeader.substring(7);
+
         if (!tokenService.validateToken(token)) {
-            logger.warn("Validation failed – invalid or expired token");
-            throw new ApiException(HttpStatus.UNAUTHORIZED, "Invalid or expired token");
+            throw new RuntimeException("Invalid or expired token");
         }
 
         String username = tokenService.getUsername(token);
-        logger.info("Token valid for user: {}", username);
-        return ResponseEntity.ok("Authenticated as: " + username);
+
+        // 3. Fetch the full user details from the database
+        UserDetails userDetails = userService.loadUserByUsername(username);
+
+        // 4. Return the entire User object as JSON
+        return ResponseEntity.ok(userDetails);
     }
 }
